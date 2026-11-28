@@ -291,7 +291,9 @@ export async function openSmartAdd(ctx, context) {
       const extra = context.mode === 'checklist' ? null : [renderPriorityDots(task)];
       const qtyChildren = context.mode === 'checklist' ? [buildQtyRow(task)] : null;
       const allExtra = extra || qtyChildren ? [...(extra || []), ...(qtyChildren || [])] : null;
-      previewItems.push(makeEditableRow(task, cb, '📄', task.title, t('aiTask'), task.notes, null, allExtra));
+      const dueLine = task.dueDate ? (task.dueTime ? `${task.dueDate} ${task.dueTime}` : task.dueDate) : '';
+      const subText = [dueLine, task.notes].filter(Boolean).join('\n');
+      previewItems.push(makeEditableRow(task, cb, '📄', task.title, t('aiTask'), subText, null, allExtra));
     }
 
     // Projects
@@ -1065,6 +1067,7 @@ async function createSelected(ctx, context, selected) {
 function applyTodoFields(todo, data) {
   todo.notes = data.notes || '';
   todo.dueDate = data.dueDate || null;
+  todo.dueTime = data.dueDate && data.dueTime ? data.dueTime : null;
   if (data.priority) todo.priority = data.priority;
   if (data.protected === true) todo.protected = true;
   if (data.showInInbox === true) todo.showInInbox = true;

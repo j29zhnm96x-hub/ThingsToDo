@@ -34,6 +34,11 @@ function revokeAll(urls) {
   for (const u of urls) URL.revokeObjectURL(u);
 }
 
+function toClockTimeOrNull(value) {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || '').trim());
+  return m ? m[0] : null;
+}
+
 export async function openTodoEditor({
   mode, // 'create' | 'edit'
   modalHost,
@@ -65,6 +70,11 @@ export async function openTodoEditor({
   priorityOptions(prioritySelect, todo.priority);
 
   const dueInput = el('input', { class: 'input', type: 'date', value: formatDateInput(todo.dueDate), 'aria-label': t('dueDate') });
+  const dueTimeInput = el('input', {
+    class: 'input', type: 'time', value: todo.dueTime || '',
+    'aria-label': t('dueTime'), disabled: dueInput.value ? null : 'disabled',
+    style: { maxWidth: '8rem' }
+  });
 
   // Inbox-before picker: shown only when dueDate has a value
   const inboxBeforeVal = todo.inboxBefore === undefined ? 0 : todo.inboxBefore;
@@ -98,7 +108,11 @@ export async function openTodoEditor({
   );
   dueInput.addEventListener('input', () => {
     inboxRow.style.display = dueInput.value ? '' : 'none';
-    if (!dueInput.value) inboxSelect.value = '0';
+    dueTimeInput.disabled = dueInput.value ? null : 'disabled';
+    if (!dueInput.value) {
+      inboxSelect.value = '0';
+      dueTimeInput.value = '';
+    }
   });
 
   const protectedInput = el('input', { type: 'checkbox', checked: todo.protected ? 'checked' : null, 'aria-label': t('protectTask') });
@@ -328,7 +342,9 @@ export async function openTodoEditor({
     el('label', { class: 'label' }, el('span', {}, t('notes')), notesInput),
     el('div', { class: 'row row--split' },
       el('label', { class: 'label' }, el('span', {}, t('priority')), prioritySelect),
-      el('label', { class: 'label' }, el('span', {}, t('dueDate')), dueInput)
+      el('label', { class: 'label' }, el('span', {}, t('dueDate')),
+        el('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } }, dueInput, dueTimeInput)
+      )
     ),
     inboxRow,
     el('label', { class: 'label' }, el('span', {}, t('repeat') || 'Repeat'), recurrenceSelect),
@@ -450,6 +466,7 @@ export async function openTodoEditor({
 
     // Set dueDate after all recurrence calculations
     todo.dueDate = dueDate;
+    todo.dueTime = dueDate ? toClockTimeOrNull(dueTimeInput.value) : null;
 
     // Set inboxBefore from picker
     if (dueDate) {

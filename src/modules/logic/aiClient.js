@@ -41,6 +41,7 @@ Return ONLY valid JSON — no markdown, no explanation.
 Rules:
 - priority must be one of: URGENT, P0, P1, P2, P3 (default P2)
 - dueDate must be ISO date string (YYYY-MM-DD) or null. Use the current date provided in context to calculate relative dates like "tomorrow", "next week", "Monday", "June 15th" etc.
+- dueTime must be 24h clock time ("HH:MM") or null, and ONLY when the user explicitly states a clock time ("u 17:30" → "17:30", "at 5pm" → "17:00", "od 8 ujutro" → "08:00"). Never infer a time from vague words (ujutro, poslijepodne, navečer, tonight) and never invent one. If dueDate is null, dueTime must be null.
 - If user mentions urgency or deadlines, set appropriate priority
 - If user mentions a "project", "list", or "category" with sub-items, create a project
 - If items have sub-items or checkboxes, use checklist type project with pages
@@ -73,7 +74,7 @@ Rules:
 
 Response format:
 {
-  "tasks": [{ "title": "...", "notes": "", "priority": "P2", "dueDate": null, "recurrenceType": null, "recurrenceDays": null, "protected": false, "showInInbox": false, "qty": null, "unit": null }],
+  "tasks": [{ "title": "...", "notes": "", "priority": "P2", "dueDate": null, "dueTime": null, "recurrenceType": null, "recurrenceDays": null, "protected": false, "showInInbox": false, "qty": null, "unit": null }],
   "projects": [{
     "name": "...",
     "type": "default"|"checklist",
@@ -229,6 +230,7 @@ export function validateStructure(parsed) {
           notes: t.notes || '',
           priority: validatePriority(t.priority),
           dueDate: t.dueDate || null,
+          dueTime: validateDueTime(t.dueDate, t.dueTime),
           recurrenceType: validateRecurrenceType(t.recurrenceType),
           recurrenceDays: t.recurrenceDays || null,
           protected: t.protected === true,
@@ -280,6 +282,7 @@ export function validateStructure(parsed) {
             notes: t.notes || '',
             priority: validatePriority(t.priority),
             dueDate: t.dueDate || null,
+            dueTime: validateDueTime(t.dueDate, t.dueTime),
             protected: t.protected === true,
             showInInbox: t.showInInbox === true
           }))
@@ -338,6 +341,7 @@ function validateProject(p) {
           notes: t.notes || '',
           priority: validatePriority(t.priority),
           dueDate: t.dueDate || null,
+          dueTime: validateDueTime(t.dueDate, t.dueTime),
           recurrenceType: validateRecurrenceType(t.recurrenceType),
           recurrenceDays: t.recurrenceDays || null,
           protected: t.protected === true,
@@ -389,6 +393,12 @@ function validateRecurrenceType(r) {
   const valid = ['daily', 'weekly', 'monthly', 'yearly'];
   if (valid.includes(r)) return r;
   return null;
+}
+
+function validateDueTime(dueDate, dueTime) {
+  if (!dueDate) return null;
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(dueTime || '').trim());
+  return m ? m[0] : null;
 }
 
 export async function verifyConnection(settings) {

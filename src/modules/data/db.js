@@ -22,6 +22,14 @@ function normalizeTodoOut(todo) {
   return t;
 }
 
+function emitTodosChanged() {
+  try {
+    window.dispatchEvent(new Event('todos-changed'));
+  } catch {
+    // Non-browser environments simply get no event.
+  }
+}
+
 function upgrade(db, tx) {
   const upgradeFrom = tx?.oldVersion ?? 0;
   // todos: by id
@@ -172,11 +180,14 @@ export const db = {
     async put(todo) {
       const dbi = await getDb();
       todo.updatedAt = nowIso();
-      return storeApi(dbi, 'todos').put(normalizeTodoIn(todo));
+      const result = await storeApi(dbi, 'todos').put(normalizeTodoIn(todo));
+      emitTodosChanged();
+      return result;
     },
     async delete(id) {
       const dbi = await getDb();
       await storeApi(dbi, 'todos').delete(id);
+      emitTodosChanged();
       await deleteAttachmentsForTodo(id);
     },
     async listActive() {

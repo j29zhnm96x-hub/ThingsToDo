@@ -126,6 +126,12 @@ function daysLeftClass(isoOrNull) {
   return '';
 }
 
+// Appends the optional due time to an already formatted due text
+export function withDueTime(dateText, dueTime) {
+  if (!dateText || !dueTime) return dateText;
+  return `${dateText} ${dueTime}`;
+}
+
 export async function openTodoInfo({ todo, db, modalHost, onEdit }) {
   // Load attachments
   const attachments = await db.attachments.listForTodo(todo.id);
@@ -134,7 +140,7 @@ export async function openTodoInfo({ todo, db, modalHost, onEdit }) {
   const priorityLabel = PRIORITY_LABELS[todo.priority] || todo.priority;
   const priorityColor = PRIORITY_COLORS[todo.priority] || '#6b7280';
 
-  const dueDateFormatted = formatDate(todo.dueDate);
+  const dueDateFormatted = withDueTime(formatDate(todo.dueDate), todo.dueTime);
   const daysLeftStr = daysLeftText(todo.dueDate);
   const daysLeftCls = daysLeftClass(todo.dueDate);
 

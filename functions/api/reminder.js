@@ -1,0 +1,177 @@
+// Pages Function: server-side proxy for the reminder API.
+// The API key stays in env and never reaches the browser.
+
+const ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const MAX_TODOS = 500;
+const MAX_TITLE_LENGTH = 200;
+const DEFAULT_REMINDER_TIME = '09:00';
+const REMINDER_ID_PREFIX = 'todo_';
+const LOCAL_TIME_ZONE = 'Europe/Zagreb';
+const BATCH_SIZE = 20;
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store'
+    }
+  });
+}
+
+function isSameOrigin(request) {
+  const origin = request.headers.get('Origin');
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === new URL(request.url).host;
+  } catch {
+    return false;
+  }
+}
+
+function localDateKey(date) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: LOCAL_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(date);
+}
+
+function localTimeKey(date) {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: LOCAL_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    hourCycle: 'h23'
+  }).format(date);
+}
+
+function resolveDefaultTime(env) {
+  const configured = env?.REMINDER_TIME;
+  return TIME_PATTERN.test(configured || '') ? configured : DEFAULT_REMINDER_TIME;
+}
+
+// Maps todo_<id> -> { text, at } for reminders that are still in the future.
+function buildDesired(todos, defaultTime, nowLocal) {
+  const desired = new Map();
+  if (!Array.isArray(todos)) return desired;
+
+  for (const todo of todos.slice(0, MAX_TODOS)) {
+    if (!todo || typeof todo !== 'object') continue;
+
+    const id = typeof todo.id === 'string' ? todo.id : '';
+    if (!ID_PATTERN.test(id)) continue;
+
+    const dueDate = typeof todo.dueDate === 'string' ? todo.dueDate : '';
+    if (!DATE_PATTERN.test(dueDate)) continue;
+
+    const title = String(todo.title ?? '').trim().slice(0, MAX_TITLE_LENGTH);
+    if (!title) continue;
+
+    const time = TIME_PATTERN.test(todo.dueTime || '') ? todo.dueTime : defaultTime;
+    const at = `${dueDate}T${time}`;
+    if (at <= nowLocal) continue;
+
+    desired.set(REMINDER_ID_PREFIX + id, { text: title, at });
+  }
+
+  return desired;
+}
+
+function apiBase(env) {
+  const url = String(env?.REMINDERS_URL || '').replace(/\/+$/, '');
+  const key = env?.REMINDERS_KEY;
+  if (!url || !key) throw new Error('reminder_api_not_configured');
+  return { url, key };
+}
+
+async function callApi(env, path, payload) {
+  const { url, key } = apiBase(env);
+  const headers = { 'x-api-key': key };
+  const init = { method: payload === undefined ? 'GET' : 'POST', headers };
+
+  if (payload !== undefined) {
+    headers['content-type'] = 'application/json';
+    init.body = JSON.stringify(payload);
+  }
+
+  return fetch(url + path, init);
+}
+
+function extractList(data) {
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.reminders)) return data.reminders;
+  if (Array.isArray(data?.items)) return data.items;
+  return [];
+}
+
+async function fetchExistingIds(env) {
+  const res = await callApi(env, '/list');
+  if (!res.ok) throw new Error(`list_failed_${res.status}`);
+
+  const data = await res.json().catch(() => null);
+  return extractList(data)
+    .map((entry) => (typeof entry === 'string' ? entry : entry?.id ?? entry?.reminder?.id ?? null))
+    .filter((id) => typeof id === 'string');
+}
+
+async function sendAll(tasks) {
+  const results = [];
+  for (let i = 0; i < tasks.length; i += BATCH_SIZE) {
+    const batch = tasks.slice(i, i + BATCH_SIZE);
+    const settled = await Promise.allSettled(batch.map((task) => task()));
+    results.push(...settled);
+  }
+  return results;
+}
+
+function countOk(results) {
+  return results.filter((entry) => entry.status === 'fulfilled' && entry.value?.ok).length;
+}
+
+function hasFailure(results) {
+  return results.some((entry) => entry.status === 'rejected' || !entry.value?.ok);
+}
+
+export async function onRequest(context) {
+  const { request, env } = context;
+
+  try {
+    if (request.method !== 'POST') return json({ ok: false, error: 'method_not_allowed' }, 405);
+    if (!isSameOrigin(request)) return json({ ok: false, error: 'forbidden' }, 403);
+
+    let body = null;
+    try {
+      body = await request.json();
+    } catch {
+      body = null;
+    }
+
+    const now = new Date();
+    const nowLocal = `${localDateKey(now)}T${localTimeKey(now)}`;
+    const desired = buildDesired(body?.todos, resolveDefaultTime(env), nowLocal);
+
+    const existing = await fetchExistingIds(env);
+    const stale = existing.filter((id) => id.startsWith(REMINDER_ID_PREFIX) && !desired.has(id));
+
+    const removeResults = await sendAll(stale.map((id) => () => callApi(env, '/rm', { id })));
+    const addResults = await sendAll(
+      [...desired].map(([id, item]) => () =>
+        callApi(env, '/add', { id, text: item.text, type: 'once', at: item.at })
+      )
+    );
+
+    const scheduled = countOk(addResults);
+    const removed = countOk(removeResults);
+    const failed = hasFailure(removeResults) || hasFailure(addResults);
+
+    return json({ ok: !failed, scheduled, removed }, failed ? 502 : 200);
+  } catch {
+    return json({ ok: false, error: 'reminder_sync_failed' }, 500);
+  }
+}

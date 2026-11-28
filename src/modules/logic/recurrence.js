@@ -252,6 +252,7 @@ export async function createNextRecurringInstance(completedTodo, db) {
     archived: false,
     archivedAt: null,
     dueDate: nextDueDate,
+    dueTime: completedTodo.dueTime ?? null,
     recurrenceCount: newCount,
     isRecurringInstance: true,
     createdAt: nowIso(),

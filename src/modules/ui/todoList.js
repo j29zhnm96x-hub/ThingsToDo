@@ -1,6 +1,6 @@
 import { el, humanDue } from './dom.js';
 import { compareTodos } from '../logic/sorting.js';
-import { daysLeftText, daysLeftClass, daysLeft } from './todoInfo.js';
+import { daysLeftText, daysLeftClass, daysLeft, withDueTime } from './todoInfo.js';
 import { hapticLight, hapticSelection } from './haptic.js';
 import { t } from '../utils/i18n.js';
 import { burstFromElement } from './confetti.js';
@@ -49,7 +49,7 @@ export function renderTodoList({
     const daysLeftCls = daysLeftClass(todo.dueDate);
 
     const dueTagInline = (!todo.completed && (due || daysLeft) && daysLeft)
-      ? el('span', { class: `dueTag ${daysLeftCls} todo__dueInline` }, daysLeft)
+      ? el('span', { class: `dueTag ${daysLeftCls} todo__dueInline` }, withDueTime(daysLeft, todo.dueTime))
       : null;
 
     const menuBtn = el('button', {

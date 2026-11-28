@@ -1,3 +1,8 @@
 
 # Playwright MCP
 .playwright-mcp/
+
+# Wrangler local / secrets
+.wrangler/
+.dev.vars
+

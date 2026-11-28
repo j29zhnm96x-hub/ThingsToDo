@@ -103,6 +103,7 @@ const translations = {
     // Due dates
     dueDate: 'Due date',
     noDueDate: 'No due date',
+    dueTime: 'Due time',
     overdue: 'Overdue',
     today: 'Today',
     tomorrow: 'Tomorrow',
@@ -621,6 +622,7 @@ const translations = {
     // Due dates
     dueDate: 'Fecha límite',
     noDueDate: 'Sin fecha límite',
+    dueTime: 'Hora límite',
     overdue: 'Atrasada',
     today: 'Hoy',
     tomorrow: 'Mañana',
@@ -1111,6 +1113,7 @@ const translations = {
     // Due dates
     dueDate: 'Rok',
     noDueDate: 'Bez roka',
+    dueTime: 'Vrijeme roka',
     overdue: 'Kasni',
     today: 'Danas',
     tomorrow: 'Sutra',
@@ -1613,6 +1616,7 @@ const translations = {
     // Due dates
     dueDate: 'Scadenza',
     noDueDate: 'Nessuna scadenza',
+    dueTime: 'Ora di scadenza',
     overdue: 'In ritardo',
     today: 'Oggi',
     tomorrow: 'Domani',
@@ -2117,6 +2121,7 @@ const translations = {
     // Due dates
     dueDate: 'Fälligkeitsdatum',
     noDueDate: 'Kein Fälligkeitsdatum',
+    dueTime: 'Fälligkeitszeit',
     overdue: 'Ãœberfällig',
     today: 'Heute',
     tomorrow: 'Morgen',

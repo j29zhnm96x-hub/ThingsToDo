@@ -130,6 +130,7 @@ Router: `src/modules/router.js` — listens to `hashchange`, parses hash, calls 
 | notes | string | |
 | priority | 'URGENT'\|'P0'\|'P1'\|'P2'\|'P3' | |
 | dueDate | ISO string\|null | |
+| dueTime | 'HH:MM'\|null | Optional clock time; used for reminder scheduling only |
 | completed | boolean | |
 | completedAt | ISO string\|null | |
 | projectId | string\|null | Inbox = `__inbox__` sentinel |
@@ -220,6 +221,8 @@ Router: `src/modules/router.js` — listens to `hashchange`, parses hash, calls 
 - **`sorting.js`** — `compareTodos()` (priority rank → order → createdAt), `maxOrderFor()`.
 - **`attachments.js`** — `compressAttachmentsForArchive()` — aggressive compression on archive.
 
+- **`cloudReminders.js`** - Silent push-only sync: collects active todos with a future due date and POSTs them to `/api/reminder`, which mirrors them into the Cloudflare reminder Worker.
+
 ### UI Layer (`src/modules/ui/`)
 - **`dom.js`** — `el(tag, props, ...children)` (hyperscript), `clear()`, `emptyState()`, `humanDue()`, date helpers.
 - **`modal.js`** — `openModal()` — bottom-sheet style, keyboard focus trap, backdrop dismiss.
@@ -272,7 +275,27 @@ Router: `src/modules/router.js` — listens to `hashchange`, parses hash, calls 
 - **No build step** — source is served directly (ES modules).
 - **Dev:** `python -m http.server 5173` or `npx serve .`
 - **Deploy:** `wrangler deploy` → Cloudflare Workers (static assets)
+- **Pages Functions** live in `functions/api/`; `functions/api/reminder.js` proxies reminder sync to the external Worker. Secrets: `wrangler pages secret put <NAME> --project-name thingstodoapp`.
 - **Service worker** (`sw.js`) pre-caches app shell, uses network-first for JS, cache-first for assets.
+
+---
+
+## 8b. Cloud reminders sync
+
+Telegram reminders are delivered by an external Cloudflare Worker (`podsjetnici`, group chat id `-5508942164`), so they fire with the phone and PC switched off.
+
+Flow:
+1. `src/modules/cloudReminders.js` collects active (not completed, not archived) todos with a due date >= local today and POSTs `{ todos: [{ id, title, dueDate, dueTime }] }` to `/api/reminder`.
+2. `functions/api/reminder.js` (Pages Function) validates the payload, resolves the reminder time (`dueTime`, else env `REMINDER_TIME`, default `09:00`), then reconciles against the Worker: removes stale `todo_*` reminders and upserts the desired ones.
+3. The Worker stores each reminder under the stable id `todo_<todoId>`; re-sending the same id replaces the existing entry, so syncs are idempotent.
+
+Contract / rules:
+- Reminder id = `todo_<todoId>`; reminder text = todo title (max 200 chars).
+- Only future reminders are scheduled; a todo whose time already passed today is skipped.
+- Completing, archiving or deleting a todo drops it from the next sync, and its reminder is removed.
+- The API key lives only in Pages env vars (`REMINDERS_URL`, `REMINDERS_KEY`, `REMINDER_TIME`) and never reaches the browser.
+- Sync triggers: app start (+800 ms), `visibilitychange` -> visible, `focus`, `pageshow`, and the `todos-changed` window event emitted by `db.todos.put` / `db.todos.delete`. Debounced 1500 ms, silent on failure.
+- `dueTime` is an optional `HH:MM` (24h) field on a todo; it is valid only together with `dueDate` and does not affect sorting or overdue logic.
 
 ---
 
@@ -296,6 +319,7 @@ Router: `src/modules/router.js` — listens to `hashchange`, parses hash, calls 
 | Export/Import (JSON with data URLs) | `utils/share.js` |
 | Offline PWA | `sw.js`, `manifest.webmanifest` |
 | Haptic feedback | `ui/haptic.js` |
+| Telegram reminders (cloud) | `modules/cloudReminders.js`, `functions/api/reminder.js` |
 
 ---
 

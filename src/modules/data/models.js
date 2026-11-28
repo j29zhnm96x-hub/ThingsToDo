@@ -50,6 +50,7 @@ export function newTodo({ title, projectId, pageId = null }) {
     notes: '',
     priority: Priority.P2,
     dueDate: null,
+    dueTime: null,
     completed: false,
     completedAt: null,
     projectId: projectId ?? null,
