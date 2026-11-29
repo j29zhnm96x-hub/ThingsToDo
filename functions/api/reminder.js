@@ -12,6 +12,9 @@ const REMINDER_ID_PREFIX = 'todo_';
 const LOCAL_TIME_ZONE = 'Europe/Zagreb';
 const BATCH_SIZE = 20;
 const GRACE_MINUTES = 24 * 60;
+// A sync that arrives with an incomplete list must not wipe every reminder:
+// only reminders older than this are treated as stale and removed.
+const STALE_KEEP_DAYS = 7;
 const GRACE_SHIFT_MINUTES = 1;
 
 function json(body, status = 200) {
@@ -197,7 +200,14 @@ export async function onRequest(context) {
     const skipped = [];
     const { ids: existing, nextAtById } = await fetchExistingIds(env);
     const desired = buildDesired(body?.todos, resolveDefaultTime(env), nowLocal, now, skipped, nextAtById);
-    const stale = existing.filter((id) => id.startsWith(REMINDER_ID_PREFIX) && !desired.has(id));
+    const staleBefore = now.getTime() - STALE_KEEP_DAYS * 24 * 60 * 60 * 1000;
+    const stale = existing.filter((id) => {
+      if (!id.startsWith(REMINDER_ID_PREFIX) || desired.has(id)) return false;
+      const nextAt = nextAtById.get(id);
+      // Unknown time: keep it, we cannot prove it is stale.
+      if (nextAt === undefined) return false;
+      return nextAt < staleBefore;
+    });
 
     const removeResults = await sendAll(stale.map((id) => () => callApi(env, '/rm', { id })));
     const addResults = await sendAll(
