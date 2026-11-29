@@ -73,7 +73,7 @@ function shiftLocalKey(date, minutes) {
 }
 
 // Maps todo_<id> -> { text, at } for reminders that are still in the future.
-function buildDesired(todos, defaultTime, nowLocal, now, skipped) {
+function buildDesired(todos, defaultTime, nowLocal, now, skipped, nextAtById) {
   const desired = new Map();
   if (!Array.isArray(todos)) return desired;
 
@@ -100,7 +100,15 @@ function buildDesired(todos, defaultTime, nowLocal, now, skipped) {
       scheduleAt = shiftLocalKey(now, GRACE_SHIFT_MINUTES);
     }
 
-    desired.set(REMINDER_ID_PREFIX + id, { text: title, at: scheduleAt });
+    const reminderId = REMINDER_ID_PREFIX + id;
+    const existingNextAt = nextAtById.get(reminderId);
+    // A reminder that is already scheduled for the future keeps its time:
+    // re-shifting it on every sync would postpone it forever.
+    if (existingNextAt !== undefined && existingNextAt > now.getTime()) {
+      desired.set(reminderId, { text: title, at: null, keep: true });
+      continue;
+    }
+    desired.set(reminderId, { text: title, at: scheduleAt });
   }
 
   return desired;
@@ -138,9 +146,18 @@ async function fetchExistingIds(env) {
   if (!res.ok) throw new Error(`list_failed_${res.status}`);
 
   const data = await res.json().catch(() => null);
-  return extractList(data)
+  const entries = extractList(data);
+  const ids = entries
     .map((entry) => (typeof entry === 'string' ? entry : entry?.id ?? entry?.reminder?.id ?? null))
     .filter((id) => typeof id === 'string');
+  const nextAtById = new Map();
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue;
+    const id = entry.id ?? entry.reminder?.id;
+    const nextAt = Number(entry.nextAt);
+    if (typeof id === 'string' && Number.isFinite(nextAt)) nextAtById.set(id, nextAt);
+  }
+  return { ids, nextAtById };
 }
 
 async function sendAll(tasks) {
@@ -178,15 +195,17 @@ export async function onRequest(context) {
     const now = new Date();
     const nowLocal = `${localDateKey(now)}T${localTimeKey(now)}`;
     const skipped = [];
-    const desired = buildDesired(body?.todos, resolveDefaultTime(env), nowLocal, now, skipped);
-    const existing = await fetchExistingIds(env);
+    const desired = buildDesired(body?.todos, resolveDefaultTime(env), nowLocal, now, skipped, nextAtById);
+    const { ids: existing, nextAtById } = await fetchExistingIds(env);
     const stale = existing.filter((id) => id.startsWith(REMINDER_ID_PREFIX) && !desired.has(id));
 
     const removeResults = await sendAll(stale.map((id) => () => callApi(env, '/rm', { id })));
     const addResults = await sendAll(
-      [...desired].map(([id, item]) => () =>
-        callApi(env, '/add', { id, text: item.text, type: 'once', at: item.at })
-      )
+      [...desired]
+        .filter(([, item]) => !item.keep)
+        .map(([id, item]) => () =>
+          callApi(env, '/add', { id, text: item.text, type: 'once', at: item.at })
+        )
     );
 
     const scheduled = countOk(addResults);
