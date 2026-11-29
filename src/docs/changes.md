@@ -46,3 +46,13 @@ Append-only log. One block per change.
 - **Risk:** a reminder that arrives late now fires one minute after the sync instead of not at all; entries older than 5 minutes are still skipped, so there is no backlog flush.
 - **Test steps:** create a todo due in 3 minutes with a time, close the app immediately -> Telegram message still arrives; "podsjetnik za 5 minuta" -> sets today + the computed time; todo due yesterday -> no reminder.
 
+## CHG-2026-11-29-02 - Late reminders and visible diagnostics
+
+- **System:** cloud reminders
+- **Summary:** Reminders whose time had already passed were dropped silently. The server now keeps any reminder that is at most 24 hours late and re-schedules it, and both server and client report what was skipped instead of answering "ok" with nothing scheduled. The Cloudflare Worker was redeployed so reminder ids are honoured and a repeated sync replaces the reminder instead of adding a duplicate.
+- **Files:** `functions/api/reminder.js` (grace window 5 min -> 24 h, `skipped` count + reasons, debug hook removed), `src/modules/cloudReminders.js` (logs the server answer), `src/modules/version.js` (1.0.6, SW_BUILD 14)
+- **External:** `C:\Agent\cloud-reminders` redeployed (version 7a314463).
+- **Reason:** field report - a todo due at 12:03 was synced at 12:11 and never reminded.
+- **Risk:** a reminder that is up to 24 h late now fires shortly after the sync instead of being dropped; reminders older than that are still skipped, so no backlog flush.
+- **Test steps:** set a todo to a time that already passed -> it is now scheduled and fires; two syncs of the same todo -> exactly one reminder in the Worker list; a todo due yesterday -> still no reminder.
+

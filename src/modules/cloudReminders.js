@@ -62,7 +62,12 @@ export async function sync() {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ todos })
     });
-    if (!res.ok) console.warn('[cloudReminders] sync failed', res.status);
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      console.warn('[cloudReminders] sync failed', res.status, data);
+    } else if (data && data.skipped) {
+      console.warn('[cloudReminders] scheduled', data.scheduled, 'skipped', data.skipped, data.skippedReasons);
+    }
   } catch (err) {
     console.warn('[cloudReminders] sync failed', err?.message || err);
   }

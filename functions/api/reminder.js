@@ -11,7 +11,7 @@ const DEFAULT_REMINDER_TIME = '09:00';
 const REMINDER_ID_PREFIX = 'todo_';
 const LOCAL_TIME_ZONE = 'Europe/Zagreb';
 const BATCH_SIZE = 20;
-const GRACE_MINUTES = 5;
+const GRACE_MINUTES = 24 * 60;
 const GRACE_SHIFT_MINUTES = 1;
 
 function json(body, status = 200) {
@@ -73,7 +73,7 @@ function shiftLocalKey(date, minutes) {
 }
 
 // Maps todo_<id> -> { text, at } for reminders that are still in the future.
-function buildDesired(todos, defaultTime, nowLocal, now) {
+function buildDesired(todos, defaultTime, nowLocal, now, skipped) {
   const desired = new Map();
   if (!Array.isArray(todos)) return desired;
 
@@ -81,13 +81,13 @@ function buildDesired(todos, defaultTime, nowLocal, now) {
     if (!todo || typeof todo !== 'object') continue;
 
     const id = typeof todo.id === 'string' ? todo.id : '';
-    if (!ID_PATTERN.test(id)) continue;
+    if (!ID_PATTERN.test(id)) { skipped.push('bad_id'); continue; }
 
     const dueDate = typeof todo.dueDate === 'string' ? todo.dueDate : '';
-    if (!DATE_PATTERN.test(dueDate)) continue;
+    if (!DATE_PATTERN.test(dueDate)) { skipped.push('bad_date'); continue; }
 
     const title = String(todo.title ?? '').trim().slice(0, MAX_TITLE_LENGTH);
-    if (!title) continue;
+    if (!title) { skipped.push('empty_title'); continue; }
 
     const time = TIME_PATTERN.test(todo.dueTime || '') ? todo.dueTime : defaultTime;
     const at = `${dueDate}T${time}`;
@@ -96,7 +96,7 @@ function buildDesired(todos, defaultTime, nowLocal, now) {
     let scheduleAt = at;
     if (at <= nowLocal) {
       const late = minutesUntil(at, nowLocal);
-      if (late === null || late < -GRACE_MINUTES) continue;
+      if (late === null || late < -GRACE_MINUTES) { skipped.push('past_due'); continue; }
       scheduleAt = shiftLocalKey(now, GRACE_SHIFT_MINUTES);
     }
 
@@ -133,8 +133,8 @@ function extractList(data) {
   return [];
 }
 
-async function fetchExistingIds(env, debugPath = '/list') {
-  const res = await callApi(env, debugPath);
+async function fetchExistingIds(env) {
+  const res = await callApi(env, '/list');
   if (!res.ok) throw new Error(`list_failed_${res.status}`);
 
   const data = await res.json().catch(() => null);
@@ -177,9 +177,9 @@ export async function onRequest(context) {
 
     const now = new Date();
     const nowLocal = `${localDateKey(now)}T${localTimeKey(now)}`;
-    const desired = buildDesired(body?.todos, resolveDefaultTime(env), nowLocal, now);
-    const dbg = encodeURIComponent(JSON.stringify((body?.todos || []).slice(0, 30).map((t) => [String(t?.id || '').slice(0, 8), t?.dueDate ?? null, t?.dueTime ?? null, String(t?.title || '').slice(0, 28)])));
-    const existing = await fetchExistingIds(env, '/list?dbg=' + dbg);
+    const skipped = [];
+    const desired = buildDesired(body?.todos, resolveDefaultTime(env), nowLocal, now, skipped);
+    const existing = await fetchExistingIds(env);
     const stale = existing.filter((id) => id.startsWith(REMINDER_ID_PREFIX) && !desired.has(id));
 
     const removeResults = await sendAll(stale.map((id) => () => callApi(env, '/rm', { id })));
@@ -193,7 +193,7 @@ export async function onRequest(context) {
     const removed = countOk(removeResults);
     const failed = hasFailure(removeResults) || hasFailure(addResults);
 
-    return json({ ok: !failed, scheduled, removed }, failed ? 502 : 200);
+    return json({ ok: !failed, scheduled, removed, skipped: skipped.length, skippedReasons: skipped }, failed ? 502 : 200);
   } catch {
     return json({ ok: false, error: 'reminder_sync_failed' }, 500);
   }
