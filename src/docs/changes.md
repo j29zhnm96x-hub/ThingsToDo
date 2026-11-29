@@ -65,3 +65,12 @@ Append-only log. One block per change.
 - **Risk:** a title longer than the remaining room is shortened; the due time always survives.
 - **Test steps:** sync a todo in a project -> message "Projekt → naziv (HH:MM)"; sync an Inbox todo -> "naziv (HH:MM)".
 
+## CHG-2026-11-29-04 - UTF-8 safe JSON bodies
+
+- **System:** cloud reminders
+- **Summary:** JSON bodies are now sent as pure ASCII with every non-ASCII character escaped, so text with accents or symbols survives every hop unchanged.
+- **Files:** `functions/api/reminder.js` (asciiJson), `src/modules/version.js` (1.0.10, SW_BUILD 18), `sw.js` (cache v54), Worker `src/worker.js` (asciiJson, UTF-8 headers and bodies)
+- **Reason:** `JSON.stringify` writes non-ASCII characters as raw UTF-8 bytes. When such a body is passed on as a string it can be read as Latin-1, which turned the project arrow into three characters and pushed the message past the 200 character limit.
+- **Risk:** none for ASCII text. Escaping only adds backslashes that the receiver turns back into the original characters.
+- **Test steps:** sync a todo in a project -> the stored text holds a single arrow character and the message stays within 200 characters; a long title is shortened but keeps the due time.
+

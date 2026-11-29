@@ -285,13 +285,19 @@ Router: `src/modules/router.js` — listens to `hashchange`, parses hash, calls 
 Telegram reminders are delivered by an external Cloudflare Worker (`podsjetnici`, group chat id `-5508942164`), so they fire with the phone and PC switched off.
 
 Flow:
-1. `src/modules/cloudReminders.js` collects active (not completed, not archived) todos with a due date >= local today and POSTs `{ todos: [{ id, title, dueDate, dueTime }] }` to `/api/reminder`.
+1. `src/modules/cloudReminders.js` collects active (not completed, not archived) todos with a due date >= local today and POSTs `{ todos: [{ id, title, projectName, dueDate, dueTime }] }` to `/api/reminder`.
 2. `functions/api/reminder.js` (Pages Function) validates the payload, resolves the reminder time (`dueTime`, else env `REMINDER_TIME`, default `09:00`), then reconciles against the Worker: removes stale `todo_*` reminders and upserts the desired ones.
 3. The Worker stores each reminder under the stable id `todo_<todoId>`; re-sending the same id replaces the existing entry, so syncs are idempotent.
 
 Contract / rules:
-- Reminder id = `todo_<todoId>`; reminder text = todo title (max 200 chars).
-- Only future reminders are scheduled; a todo whose time already passed today is skipped.
+- Reminder id = `todo_<todoId>` (stable, so syncs are idempotent).
+- Reminder text = `projectName -> title (HH:MM)`, e.g. `Kupovina -> Mlijeko 2 l (12:03)`; without a project only `title (HH:MM)`. Max 200 chars - a long title is shortened, the due time always survives.
+- Only future reminders are scheduled. A todo whose time already passed is shifted forward, but only within a 24h grace window; older ones are skipped as `past_due`.
+- A reminder that is already scheduled for the future keeps its time, so repeated syncs never postpone it.
+- Only reminders older than 7 days are removed as stale, so an incomplete sync cannot wipe the queue.
+- The Worker remembers delivered ids in KV (`sent:<id>`, 90 days) and refuses to recreate them, so a reminder is never sent twice.
+- The Worker serialises list writes, so parallel syncs cannot overwrite each other.
+- JSON bodies are pure ASCII with all non-ASCII characters escaped (`asciiJson`). Raw UTF-8 in a forwarded string body can be decoded as Latin-1 and mangle the text.
 - Completing, archiving or deleting a todo drops it from the next sync, and its reminder is removed.
 - The API key lives only in Pages env vars (`REMINDERS_URL`, `REMINDERS_KEY`, `REMINDER_TIME`) and never reaches the browser.
 - Sync triggers: app start (+800 ms), `visibilitychange` -> visible, `focus`, `pageshow`, and the `todos-changed` window event emitted by `db.todos.put` / `db.todos.delete`. Debounced 1500 ms, silent on failure.
