@@ -78,7 +78,7 @@ function shiftLocalKey(date, minutes) {
 
 // "Project -> Title (HH:MM)" - the project prefix and the time suffix are optional.
 function buildText(projectName, title, time) {
-  const prefix = projectName ? projectName + ' → ' : '';
+  const prefix = projectName ? projectName + ' \u2192 ' : '';
   const suffix = time ? ` (${time})` : '';
   // The due time is the part that must always survive: a long title is cut first.
   const room = MAX_TEXT_LENGTH - prefix.length - suffix.length;
