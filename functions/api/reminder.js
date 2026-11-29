@@ -18,6 +18,15 @@ const GRACE_MINUTES = 24 * 60;
 const STALE_KEEP_DAYS = 7;
 const GRACE_SHIFT_MINUTES = 1;
 
+// JSON.stringify writes non-ASCII characters as raw UTF-8 bytes. Sending them
+// as a string body can be decoded as Latin-1 and the text gets mangled, so
+// every non-ASCII character is escaped and the body stays ASCII.
+function asciiJson(value) {
+  return JSON.stringify(value).replace(/[\u007f-\uffff]/g, (ch) =>
+    '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0')
+  );
+}
+
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -147,8 +156,10 @@ async function callApi(env, path, payload) {
   const init = { method: payload === undefined ? 'GET' : 'POST', headers };
 
   if (payload !== undefined) {
-    headers['content-type'] = 'application/json';
-    init.body = JSON.stringify(payload);
+    // Send explicit UTF-8 bytes: a plain string body is read as Latin-1
+    // by the receiving Worker and non-ASCII characters get mangled.
+    headers['content-type'] = 'application/json; charset=utf-8';
+    init.body = asciiJson(payload);
   }
 
   return fetch(url + path, init);
