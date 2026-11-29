@@ -6,7 +6,7 @@
   - Redirected responses are normalized before caching/serving
 */
 
-const CACHE_NAME = 'thingstodo-v54';
+const CACHE_NAME = 'thingstodo-v55';
 
 const APP_SHELL = [
   './index.html',

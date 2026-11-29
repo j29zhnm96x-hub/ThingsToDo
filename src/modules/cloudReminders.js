@@ -4,6 +4,15 @@
 import { db } from './data/db.js';
 
 const ENDPOINT = '/api/reminder';
+
+// JSON.stringify writes non-ASCII characters as raw UTF-8 bytes. Sending them
+// as a string body can be read as Latin-1 and the text gets mangled, so every
+// non-ASCII character is escaped and the body stays ASCII.
+function asciiJson(value) {
+  return JSON.stringify(value).replace(/[\u007f-\uffff]/g, (ch) =>
+    '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0')
+  );
+}
 const DEBOUNCE_MS = 500;
 const INITIAL_DELAY_MS = 800;
 const MAX_TITLE_LENGTH = 200;
@@ -69,8 +78,8 @@ export async function sync() {
     const todos = await collect();
     const res = await fetch(ENDPOINT, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ todos })
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+      body: asciiJson({ todos })
     });
     const data = await res.json().catch(() => null);
     if (!res.ok) {
@@ -91,15 +100,15 @@ async function flush() {
   timerId = 0;
 
   try {
-    const body = JSON.stringify({ todos: await collect() });
+    const body = asciiJson({ todos: await collect() });
     const sent = navigator.sendBeacon
-      ? navigator.sendBeacon(ENDPOINT, new Blob([body], { type: 'application/json' }))
+      ? navigator.sendBeacon(ENDPOINT, new Blob([body], { type: 'application/json; charset=utf-8' }))
       : false;
     if (sent) return;
 
     await fetch(ENDPOINT, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json; charset=utf-8' },
       body,
       keepalive: true
     });
