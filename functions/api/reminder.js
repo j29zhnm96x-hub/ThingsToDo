@@ -7,6 +7,7 @@ const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const MAX_TODOS = 500;
 const MAX_TITLE_LENGTH = 200;
+const MAX_TEXT_LENGTH = 200;
 const DEFAULT_REMINDER_TIME = '09:00';
 const REMINDER_ID_PREFIX = 'todo_';
 const LOCAL_TIME_ZONE = 'Europe/Zagreb';
@@ -75,6 +76,16 @@ function shiftLocalKey(date, minutes) {
   return `${localDateKey(shifted)}T${localTimeKey(shifted)}`;
 }
 
+// "Project -> Title (HH:MM)" - the project prefix and the time suffix are optional.
+function buildText(projectName, title, time) {
+  const prefix = projectName ? projectName + ' → ' : '';
+  const suffix = time ? ` (${time})` : '';
+  // The due time is the part that must always survive: a long title is cut first.
+  const room = MAX_TEXT_LENGTH - prefix.length - suffix.length;
+  const body = room > 0 ? String(title).slice(0, room) : '';
+  return (prefix + body + suffix).slice(0, MAX_TEXT_LENGTH);
+}
+
 // Maps todo_<id> -> { text, at } for reminders that are still in the future.
 function buildDesired(todos, defaultTime, nowLocal, now, skipped, nextAtById) {
   const desired = new Map();
@@ -92,6 +103,9 @@ function buildDesired(todos, defaultTime, nowLocal, now, skipped, nextAtById) {
     const title = String(todo.title ?? '').trim().slice(0, MAX_TITLE_LENGTH);
     if (!title) { skipped.push('empty_title'); continue; }
 
+    const projectName = String(todo.projectName ?? '').trim();
+
+    // The effective reminder time: the due time the user set, else the default.
     const time = TIME_PATTERN.test(todo.dueTime || '') ? todo.dueTime : defaultTime;
     const at = `${dueDate}T${time}`;
 
@@ -103,15 +117,17 @@ function buildDesired(todos, defaultTime, nowLocal, now, skipped, nextAtById) {
       scheduleAt = shiftLocalKey(now, GRACE_SHIFT_MINUTES);
     }
 
+    // The text keeps the original due time, not the shifted schedule time.
+    const text = buildText(projectName, title, time);
     const reminderId = REMINDER_ID_PREFIX + id;
     const existingNextAt = nextAtById.get(reminderId);
     // A reminder that is already scheduled for the future keeps its time:
     // re-shifting it on every sync would postpone it forever.
     if (existingNextAt !== undefined && existingNextAt > now.getTime()) {
-      desired.set(reminderId, { text: title, at: null, keep: true });
+      desired.set(reminderId, { text, at: null, keep: true });
       continue;
     }
-    desired.set(reminderId, { text: title, at: scheduleAt });
+    desired.set(reminderId, { text, at: scheduleAt });
   }
 
   return desired;

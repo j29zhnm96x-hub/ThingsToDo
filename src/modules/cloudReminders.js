@@ -39,13 +39,23 @@ export async function collect() {
   const today = todayKey();
   const items = [];
 
+  const projectNames = new Map();
+  for (const project of await db.projects.list()) {
+    if (!project?.id) continue;
+    projectNames.set(project.id, String(project.name || ''));
+  }
+
   for (const todo of todos) {
     const dueDate = toDueDateKey(todo?.dueDate);
     if (!dueDate || dueDate < today) continue;
 
+    // Inbox todos have no projectId and therefore no project name.
+    const projectName = todo.projectId ? projectNames.get(todo.projectId) || '' : '';
+
     items.push({
       id: todo.id,
       title: String(todo.title || '').slice(0, MAX_TITLE_LENGTH),
+      projectName,
       dueDate,
       dueTime: todo.dueTime || null
     });

@@ -56,3 +56,12 @@ Append-only log. One block per change.
 - **Risk:** a reminder that is up to 24 h late now fires shortly after the sync instead of being dropped; reminders older than that are still skipped, so no backlog flush.
 - **Test steps:** set a todo to a time that already passed -> it is now scheduled and fires; two syncs of the same todo -> exactly one reminder in the Worker list; a todo due yesterday -> still no reminder.
 
+## CHG-2026-11-29-03 - Richer reminder text
+
+- **System:** cloud reminders
+- **Summary:** Reminder messages now show the project, the task and the due time: "Kupovina → Mlijeko 2 l (12:03)". Todos without a project show only the task and time.
+- **Files:** `src/modules/cloudReminders.js` (collect() sends projectName), `functions/api/reminder.js` (buildText), `src/modules/version.js` (1.0.8, SW_BUILD 16)
+- **Reason:** the reminder text alone did not say which list the task belonged to.
+- **Risk:** a title longer than the remaining room is shortened; the due time always survives.
+- **Test steps:** sync a todo in a project -> message "Projekt → naziv (HH:MM)"; sync an Inbox todo -> "naziv (HH:MM)".
+
