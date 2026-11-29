@@ -33,3 +33,16 @@ Append-only log. One block per change.
   4. Smart Add: "sastanak u 17:30 sutra" -> date tomorrow + 17:30; "kupi mlijeko" -> no time.
   5. Export/import a todo with a time -> time survives.
 
+## CHG-2026-11-29-01 - Reminder reliability (late sync, relative times)
+
+- **System:** cloud reminders / smart add
+- **Summary:** Reminders created minutes before they are due were being lost. The change-triggered sync is now 500 ms and is flushed with a beacon when the page is hidden or unloaded, the AI prompt carries the current local time so "za 5 minuta" resolves to a real clock time with a date, and the server re-schedules entries that arrive up to 5 minutes late instead of silently dropping them.
+- **Files:**
+  - `src/modules/cloudReminders.js` - debounce 500 ms, `flush()` via sendBeacon on pagehide / hidden
+  - `src/modules/logic/aiClient.js` - current local time in the prompt, relative-time rule
+  - `functions/api/reminder.js` - 5-minute grace window, schedules at now + 1 min
+  - `src/modules/version.js` - 1.0.5, SW_BUILD 13
+- **Reason:** field report - a reminder due in 5 minutes never arrived.
+- **Risk:** a reminder that arrives late now fires one minute after the sync instead of not at all; entries older than 5 minutes are still skipped, so there is no backlog flush.
+- **Test steps:** create a todo due in 3 minutes with a time, close the app immediately -> Telegram message still arrives; "podsjetnik za 5 minuta" -> sets today + the computed time; todo due yesterday -> no reminder.
+

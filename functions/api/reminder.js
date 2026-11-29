@@ -11,6 +11,8 @@ const DEFAULT_REMINDER_TIME = '09:00';
 const REMINDER_ID_PREFIX = 'todo_';
 const LOCAL_TIME_ZONE = 'Europe/Zagreb';
 const BATCH_SIZE = 20;
+const GRACE_MINUTES = 5;
+const GRACE_SHIFT_MINUTES = 1;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -56,8 +58,22 @@ function resolveDefaultTime(env) {
   return TIME_PATTERN.test(configured || '') ? configured : DEFAULT_REMINDER_TIME;
 }
 
+// Minutes from nowLocal to at (both "YYYY-MM-DDTHH:MM" in the local time zone).
+function minutesUntil(at, nowLocal) {
+  const target = Date.parse(`${at}:00Z`);
+  const base = Date.parse(`${nowLocal}:00Z`);
+  if (Number.isNaN(target) || Number.isNaN(base)) return null;
+  return (target - base) / 60000;
+}
+
+// A moment slightly in the future, expressed like nowLocal.
+function shiftLocalKey(date, minutes) {
+  const shifted = new Date(date.getTime() + minutes * 60000);
+  return `${localDateKey(shifted)}T${localTimeKey(shifted)}`;
+}
+
 // Maps todo_<id> -> { text, at } for reminders that are still in the future.
-function buildDesired(todos, defaultTime, nowLocal) {
+function buildDesired(todos, defaultTime, nowLocal, now) {
   const desired = new Map();
   if (!Array.isArray(todos)) return desired;
 
@@ -75,9 +91,16 @@ function buildDesired(todos, defaultTime, nowLocal) {
 
     const time = TIME_PATTERN.test(todo.dueTime || '') ? todo.dueTime : defaultTime;
     const at = `${dueDate}T${time}`;
-    if (at <= nowLocal) continue;
 
-    desired.set(REMINDER_ID_PREFIX + id, { text: title, at });
+    // A sync can land right after the due minute: keep those, shifted just ahead.
+    let scheduleAt = at;
+    if (at <= nowLocal) {
+      const late = minutesUntil(at, nowLocal);
+      if (late === null || late < -GRACE_MINUTES) continue;
+      scheduleAt = shiftLocalKey(now, GRACE_SHIFT_MINUTES);
+    }
+
+    desired.set(REMINDER_ID_PREFIX + id, { text: title, at: scheduleAt });
   }
 
   return desired;
@@ -154,7 +177,7 @@ export async function onRequest(context) {
 
     const now = new Date();
     const nowLocal = `${localDateKey(now)}T${localTimeKey(now)}`;
-    const desired = buildDesired(body?.todos, resolveDefaultTime(env), nowLocal);
+    const desired = buildDesired(body?.todos, resolveDefaultTime(env), nowLocal, now);
 
     const existing = await fetchExistingIds(env);
     const stale = existing.filter((id) => id.startsWith(REMINDER_ID_PREFIX) && !desired.has(id));

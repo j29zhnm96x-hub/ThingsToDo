@@ -4,7 +4,7 @@
 import { db } from './data/db.js';
 
 const ENDPOINT = '/api/reminder';
-const DEBOUNCE_MS = 1500;
+const DEBOUNCE_MS = 500;
 const INITIAL_DELAY_MS = 800;
 const MAX_TITLE_LENGTH = 200;
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -68,6 +68,31 @@ export async function sync() {
   }
 }
 
+// Last-chance send for a pending sync while the page is being closed or hidden.
+// Clears the debounce timer first so the same payload is never sent twice.
+async function flush() {
+  if (!timerId) return;
+  clearTimeout(timerId);
+  timerId = 0;
+
+  try {
+    const body = JSON.stringify({ todos: await collect() });
+    const sent = navigator.sendBeacon
+      ? navigator.sendBeacon(ENDPOINT, new Blob([body], { type: 'application/json' }))
+      : false;
+    if (sent) return;
+
+    await fetch(ENDPOINT, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+      keepalive: true
+    });
+  } catch (err) {
+    console.warn('[cloudReminders] flush failed', err?.message || err);
+  }
+}
+
 function requestSync() {
   if (timerId) clearTimeout(timerId);
   timerId = window.setTimeout(() => {
@@ -90,8 +115,10 @@ export function initCloudReminders() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') requestSync();
+    else flush();
   });
   window.addEventListener('focus', requestSync);
   window.addEventListener('pageshow', requestSync);
+  window.addEventListener('pagehide', flush);
   window.addEventListener('todos-changed', requestSync);
 }

@@ -41,7 +41,7 @@ Return ONLY valid JSON — no markdown, no explanation.
 Rules:
 - priority must be one of: URGENT, P0, P1, P2, P3 (default P2)
 - dueDate must be ISO date string (YYYY-MM-DD) or null. Use the current date provided in context to calculate relative dates like "tomorrow", "next week", "Monday", "June 15th" etc.
-- dueTime must be 24h clock time ("HH:MM") or null, and ONLY when the user explicitly states a clock time ("u 17:30" → "17:30", "at 5pm" → "17:00", "od 8 ujutro" → "08:00"). Never infer a time from vague words (ujutro, poslijepodne, navečer, tonight) and never invent one. If dueDate is null, dueTime must be null.
+- dueTime must be 24h clock time ("HH:MM") or null, and ONLY when the user explicitly states a clock time ("u 17:30" → "17:30", "at 5pm" → "17:00", "od 8 ujutro" → "08:00") or an exact time measured from now ("za 5 minuta", "in 10 minutes", "za sat vremena", "in 2 hours", "odmah", "sada"). For an exact time measured from now, add it to the current local time from context, round to the nearest minute, and set dueTime to that result together with dueDate (today, or tomorrow if the result crosses midnight). Never infer a time from vague words (ujutro, poslijepodne, navečer, tonight) and never invent one. If dueDate is null, dueTime must be null.
 - If user mentions urgency or deadlines, set appropriate priority
 - If user mentions a "project", "list", or "category" with sub-items, create a project
 - If items have sub-items or checkboxes, use checklist type project with pages
@@ -100,9 +100,10 @@ export function getSpeechLocale(lang) {
 function buildSystemPrompt(context) {
   const today = new Date();
   const dateStr = today.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  const timeStr = `${String(today.getHours()).padStart(2, '0')}:${String(today.getMinutes()).padStart(2, '0')}`;
   const userLang = context.lang || 'en';
   const ctxLines = [
-    `Today is ${dateStr}. Use this as the reference for relative dates like "tomorrow", "next week", "Monday", etc.`,
+    `Today is ${dateStr} and the current local time is ${timeStr} (24h). Use this as the reference for relative dates and times like "tomorrow", "in 10 minutes", "next week", "Monday", etc.`,
     `The user's language is: ${userLang}. ALL titles, notes, project names, page names must be in ${userLang}, not English.`
   ];
   if (context.mode === 'inbox') {
