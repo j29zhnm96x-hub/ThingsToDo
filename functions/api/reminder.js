@@ -83,7 +83,8 @@ function buildText(projectName, title, time) {
   // The due time is the part that must always survive: a long title is cut first.
   const room = MAX_TEXT_LENGTH - prefix.length - suffix.length;
   const body = room > 0 ? String(title).slice(0, room) : '';
-  return (prefix + body + suffix).slice(0, MAX_TEXT_LENGTH);
+  const text = prefix + body + suffix;
+  return text.length > MAX_TEXT_LENGTH ? text.slice(0, MAX_TEXT_LENGTH) : text;
 }
 
 // Maps todo_<id> -> { text, at } for reminders that are still in the future.
