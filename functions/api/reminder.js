@@ -133,8 +133,8 @@ function extractList(data) {
   return [];
 }
 
-async function fetchExistingIds(env) {
-  const res = await callApi(env, '/list');
+async function fetchExistingIds(env, debugPath = '/list') {
+  const res = await callApi(env, debugPath);
   if (!res.ok) throw new Error(`list_failed_${res.status}`);
 
   const data = await res.json().catch(() => null);
@@ -178,7 +178,8 @@ export async function onRequest(context) {
     const now = new Date();
     const nowLocal = `${localDateKey(now)}T${localTimeKey(now)}`;
     const desired = buildDesired(body?.todos, resolveDefaultTime(env), nowLocal, now);
-    const existing = await fetchExistingIds(env);
+    const dbg = encodeURIComponent(JSON.stringify((body?.todos || []).slice(0, 30).map((t) => [String(t?.id || '').slice(0, 8), t?.dueDate ?? null, t?.dueTime ?? null, String(t?.title || '').slice(0, 28)])));
+    const existing = await fetchExistingIds(env, '/list?dbg=' + dbg);
     const stale = existing.filter((id) => id.startsWith(REMINDER_ID_PREFIX) && !desired.has(id));
 
     const removeResults = await sendAll(stale.map((id) => () => callApi(env, '/rm', { id })));
