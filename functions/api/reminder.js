@@ -195,8 +195,8 @@ export async function onRequest(context) {
     const now = new Date();
     const nowLocal = `${localDateKey(now)}T${localTimeKey(now)}`;
     const skipped = [];
-    const desired = buildDesired(body?.todos, resolveDefaultTime(env), nowLocal, now, skipped, nextAtById);
     const { ids: existing, nextAtById } = await fetchExistingIds(env);
+    const desired = buildDesired(body?.todos, resolveDefaultTime(env), nowLocal, now, skipped, nextAtById);
     const stale = existing.filter((id) => id.startsWith(REMINDER_ID_PREFIX) && !desired.has(id));
 
     const removeResults = await sendAll(stale.map((id) => () => callApi(env, '/rm', { id })));
